@@ -18,6 +18,7 @@
 
 package org.apache.flink.table.planner.plan.accelerator;
 
+import org.apache.flink.api.connector.source.Source;
 import org.apache.flink.streaming.api.operators.SimpleOperatorFactory;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
 import org.apache.flink.table.accelerator.AccelAggregate;
@@ -32,10 +33,12 @@ import org.apache.flink.table.runtime.accelerator.AcceleratorContext;
 import org.apache.flink.table.runtime.accelerator.AcceleratorCost;
 import org.apache.flink.table.runtime.accelerator.AcceleratorPlan;
 import org.apache.flink.table.runtime.accelerator.AcceleratorProvider;
+import org.apache.flink.table.types.logical.RowType;
 
 import java.io.Serializable;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * An accelerator that is not an accelerator: it executes the IR on the host, in Java.
@@ -106,6 +109,18 @@ public class TestAcceleratorProvider implements AcceleratorProvider {
 
     public static final java.util.concurrent.atomic.AtomicBoolean LAST_HAD_MANAGED_MEMORY =
             new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * The last subtree a device source was asked to read, or null. Recorded whether or not this
+     * provider is enabled, and always declined, so no plan changes because a test looked.
+     */
+    public static final AtomicReference<AccelNode> LAST_SCAN_REGION = new AtomicReference<>();
+
+    @Override
+    public Optional<Source<RowData, ?, ?>> createScanSource(AccelNode subtree, RowType outputType) {
+        LAST_SCAN_REGION.set(subtree);
+        return Optional.empty();
+    }
 
     /** Accept subtrees on this thread, claiming {@code speedup} over the CPU. */
     public static void enable(double claimedSpeedup) {

@@ -242,6 +242,18 @@ public class BatchExecTableSourceScan extends CommonExecTableSourceScan
                             (org.apache.flink.table.planner.plan.abilities.source
                                             .ProjectPushDownSpec)
                                     ability;
+                } else if (ability
+                        instanceof
+                        org.apache.flink.table.planner.plan.abilities.source.FilterPushDownSpec) {
+                    // Safe to leave out, and the one ability that is. The filesystem connector,
+                    // the only one that reaches here, returns every filter it accepts as a
+                    // remaining filter too: it uses them to skip row groups, not to decide which
+                    // rows come back. So the whole predicate is still in the Calc above, and a
+                    // device source that ignores the pushed copy reads more and returns the same.
+                    // A region that absorbs that Calc is handed the predicate as an AccelFilter.
+                    // FilterPushDownSpec.isAllPredicatesRetained() is not consulted because the
+                    // push-down rule never sets it to false.
+                    continue;
                 } else {
                     // Any other ability has already changed what the CPU source would read,
                     // and the device source built from this replaces that source outright.

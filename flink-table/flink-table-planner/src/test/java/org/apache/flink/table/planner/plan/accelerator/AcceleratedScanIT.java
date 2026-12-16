@@ -18,7 +18,13 @@
 
 package org.apache.flink.table.planner.plan.accelerator;
 
+import org.apache.flink.table.accelerator.AccelAggregate;
+import org.apache.flink.table.accelerator.AccelFilter;
+import org.apache.flink.table.accelerator.AccelNode;
+import org.apache.flink.table.accelerator.AccelProject;
+import org.apache.flink.table.accelerator.AccelScan;
 import org.apache.flink.table.api.EnvironmentSettings;
+import org.apache.flink.table.api.ExplainDetail;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.types.Row;
@@ -186,6 +192,58 @@ class AcceleratedScanIT {
         // rather than the priced one.
         assertThat(plan).contains("was offered to the accelerator");
         assertThat(plan).contains("nothing above it");
+    }
+
+    /**
+     * A filter is pushed into every file source that has one, so refusing the scan for it refuses
+     * every filtered query. The connector keeps the whole predicate above the scan, and the region
+     * has to be handed it.
+     */
+    @Test
+    @DisplayName("a pushed filter reaches the provider as a filter over the scan")
+    void aPushedFilterIsCarriedByTheRegion() {
+        fileSystemTable("parq", "testcsv");
+        String sql = "SELECT SUM(v) FROM parq WHERE k > 5";
+
+        assertThat(physicalPlanOf(sql))
+                .as("the premise: the filter is pushed into the scan and also kept above it")
+                .contains("filter=[")
+                .contains("where=[");
+
+        AccelNode region = regionOffered(sql);
+
+        assertThat(region).isInstanceOf(AccelAggregate.class);
+        AccelNode project = region.inputs().get(0);
+        assertThat(project).isInstanceOf(AccelProject.class);
+        AccelNode filter = project.inputs().get(0);
+        assertThat(filter)
+                .as("without it the region would aggregate rows the query excluded")
+                .isInstanceOf(AccelFilter.class);
+        assertThat(filter.inputs().get(0)).isInstanceOf(AccelScan.class);
+    }
+
+    /** The predicate is gone from the plan once a partition is pushed, so nothing can carry it. */
+    @Test
+    @DisplayName("a pushed partition still refuses the device scan")
+    void aPushedPartitionIsRefused() throws Exception {
+        java.nio.file.Files.createDirectories(data.resolve("dt=a"));
+        java.nio.file.Files.createDirectories(data.resolve("dt=b"));
+        tEnv.executeSql(
+                "CREATE TABLE parted (k INT NOT NULL, v DOUBLE NOT NULL, dt STRING)"
+                        + " PARTITIONED BY (dt) WITH ('connector' = 'filesystem','path' = '"
+                        + data.toUri()
+                        + "','format' = 'testcsv')");
+        String sql = "SELECT SUM(v) FROM parted WHERE dt = 'a' AND k > 5";
+
+        assertThat(physicalPlanOf(sql)).contains("partitions=[").contains("filter=[");
+        assertThat(regionOffered(sql)).isNull();
+    }
+
+    private AccelNode regionOffered(String sql) {
+        TestAcceleratorProvider.LAST_SCAN_REGION.set(null);
+        // EXPLAIN stops short of building sources unless it is asked for the job's own plan.
+        tEnv.explainSql(sql, ExplainDetail.JSON_EXECUTION_PLAN);
+        return TestAcceleratorProvider.LAST_SCAN_REGION.getAndSet(null);
     }
 
     private static java.util.List<String> collect(TableEnvironment env, String sql)
