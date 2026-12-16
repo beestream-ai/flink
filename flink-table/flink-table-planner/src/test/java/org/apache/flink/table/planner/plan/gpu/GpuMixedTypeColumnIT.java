@@ -145,42 +145,36 @@ class GpuMixedTypeColumnIT {
     }
 
     /**
-     * A {@code FLOAT} result is refused, and since M2.3 for the reason that actually matters.
+     * A {@code DOUBLE} narrowed to {@code FLOAT} is refused, for the cast.
      *
-     * <p>It used to be refused as a narrowing cast, which was true of this query and missed the
-     * general case: {@code FLOAT}-only arithmetic produces a {@code FLOAT} with no cast anywhere
-     * and was eligible. The rule is now on the result type, so both shapes are covered — see {@link
-     * #floatArithmeticIsRefusedWithoutAnyCast()}.
+     * <p>Not for the result type: {@code FLOAT} arithmetic is eligible since M9.19, see {@link
+     * #floatArithmeticIsEligible()}.
      *
      * <p>Asserted as a refusal rather than deleted, so that relaxing it is a deliberate act.
      */
     @Test
-    @DisplayName("a FLOAT result is refused, and the reason is the arithmetic, not the cast")
-    void floatResultIsRefusedByTheEstimator() {
+    @DisplayName("a DOUBLE narrowed to FLOAT is refused, and the reason names the cast")
+    void narrowingToFloatIsRefusedByTheEstimator() {
         String plan =
                 tEnv.explainSql(
                         "SELECT id, CAST(EXP(d) * LN(d) + SIN(d) * COS(d) + POWER(d, 3.0) AS FLOAT)"
                                 + " AS h FROM mixed");
         assertTrue(
-                plan.contains("FLOAT result"),
+                plan.contains("unsupported cast to FLOAT"),
                 "expected the estimator to give the reason:\n" + plan);
     }
 
     /**
-     * The case the cast rule never saw: {@code FLOAT} arithmetic, no cast in sight.
+     * {@code FLOAT} arithmetic is eligible, now that a kernel can do it in float.
      *
-     * <p>Flink evaluates this in float and rounds at every step; a kernel computing in double and
-     * narrowing once rounds once. A single operation agrees either way — double carries more than
-     * the 2p+2 bits that makes one rounding exact — so it is chains that diverge, and a chain is
-     * what any expression worth offloading is.
+     * <p>Refused until M9.19, because the generator computed in double and narrowed once while
+     * Flink rounds at every step. That the two agree is asserted where rows are compared, in {@code
+     * AcceleratorPathIT}.
      */
     @Test
-    @DisplayName("FLOAT arithmetic is refused even with no cast anywhere in the expression")
-    void floatArithmeticIsRefusedWithoutAnyCast() {
-        String plan = tEnv.explainSql("SELECT id, f * f + f AS h FROM mixed");
-        assertTrue(
-                plan.contains("FLOAT result"),
-                "expected a refusal naming the FLOAT result:\n" + plan);
+    @DisplayName("FLOAT arithmetic reaches a kernel")
+    void floatArithmeticIsEligible() {
+        assertOffloads("float arithmetic", "SELECT id, f * f + f AS h FROM mixed");
     }
 
     /**

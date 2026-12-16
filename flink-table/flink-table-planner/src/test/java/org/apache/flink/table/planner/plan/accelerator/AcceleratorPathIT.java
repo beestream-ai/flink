@@ -77,6 +77,7 @@ class AcceleratorPathIT {
     void setUp() {
         AccelInterpreterOperator.PUBLISHED.clear();
         tEnv = TableEnvironment.create(EnvironmentSettings.newInstance().inBatchMode().build());
+        TestAcceleratorProvider.allowAnyParallelism(tEnv);
         tEnv.executeSql(
                 // Sequences, not random values: two runs of the same query must produce the same
                 // rows, or comparing the accelerated and CPU results compares two datasets.
@@ -223,17 +224,16 @@ class AcceleratorPathIT {
     }
 
     /**
-     * A FLOAT expression runs on the CPU, and the accelerator is never even asked to try.
+     * A FLOAT expression is offloaded, and has to be computed in float all the way through.
      *
-     * <p>M2.3 offers two ways to be correct here — generate float arithmetic throughout, or refuse
-     * — and this project refuses. Flink rounds float arithmetic at every step; a kernel computing
-     * the chain in double and narrowing once rounds once, and for a cancelling expression like this
-     * one the two answers are not close. The refusal is in the estimator, so the provider is not
-     * offered the subtree at all.
+     * <p>It was refused until M9.19, while the generator computed in double and narrowed once at
+     * the end. Flink rounds at every step, and for a cancelling expression like this one the two
+     * answers are not close. The IR types every subexpression, which is what lets a provider round
+     * where Flink does.
      */
     @Test
-    @DisplayName("a FLOAT expression is left on the CPU rather than offloaded")
-    void floatExpressionStaysOnTheCpu() {
+    @DisplayName("a FLOAT expression is offloaded and rounds at every step, as Flink does")
+    void floatExpressionMatchesTheCpuPath() {
         tEnv.getConfig().set(ExecutionConfigOptions.TABLE_EXEC_ACCELERATOR_ENABLED, true);
         tEnv.getConfig()
                 .set(ExecutionConfigOptions.TABLE_EXEC_ACCELERATOR_APPROXIMATE_PROJECTIONS, true);
@@ -242,12 +242,12 @@ class AcceleratorPathIT {
         List<Row> accelerated = run(FLOAT_QUERY);
 
         assertThat(TestAcceleratorProvider.ROWS_PROCESSED.get())
-                .as("a FLOAT expression must not reach the accelerator")
-                .isZero();
+                .as("a FLOAT expression must reach the accelerator, or this compares nothing")
+                .isPositive();
 
         TestAcceleratorProvider.reset();
         assertThat(accelerated)
-                .as("and the rows are the CPU's, because the CPU is what ran")
+                .as("double arithmetic narrowed at the end would differ in the first figure")
                 .containsExactlyInAnyOrderElementsOf(run(FLOAT_QUERY));
     }
 
@@ -310,7 +310,7 @@ class AcceleratorPathIT {
                 .isEqualTo(1);
         assertThat((String) AccelInterpreterOperator.PUBLISHED.get(DECISION))
                 .as("the reason travels with the verdict, or the gauge only raises questions")
-                .contains("claims");
+                .contains("accepted the subtree");
     }
 
     /**
@@ -346,11 +346,13 @@ class AcceleratorPathIT {
     }
 
     @Test
-    @DisplayName("a provider claiming to be slower is refused, and the CPU runs instead")
+    @DisplayName("with the speed-up gate on, a provider claiming to be slower is refused")
     void slowProviderIsRefused() {
         tEnv.getConfig().set(ExecutionConfigOptions.TABLE_EXEC_ACCELERATOR_ENABLED, true);
         tEnv.getConfig()
                 .set(ExecutionConfigOptions.TABLE_EXEC_ACCELERATOR_APPROXIMATE_PROJECTIONS, true);
+        // Off by default, because a provider's constants are measured on its author's machine.
+        tEnv.getConfig().set(ExecutionConfigOptions.TABLE_EXEC_ACCELERATOR_MIN_SPEEDUP, 1.0);
         // 0.54x is the measured figure for the query the planner used to refuse at plan time.
         TestAcceleratorProvider.enable(0.54);
 

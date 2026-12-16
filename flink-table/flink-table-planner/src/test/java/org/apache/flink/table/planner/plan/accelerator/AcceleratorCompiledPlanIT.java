@@ -72,6 +72,7 @@ class AcceleratorCompiledPlanIT {
     @BeforeEach
     void setUp() {
         tEnv = TableEnvironment.create(EnvironmentSettings.newInstance().inBatchMode().build());
+        TestAcceleratorProvider.allowAnyParallelism(tEnv);
         tEnv.executeSql(
                 "CREATE TABLE t (id BIGINT NOT NULL, val DOUBLE NOT NULL) WITH ("
                         + "'connector' = 'datagen', 'number-of-rows' = '50',"

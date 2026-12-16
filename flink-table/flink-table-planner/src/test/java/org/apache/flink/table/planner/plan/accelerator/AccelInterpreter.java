@@ -26,6 +26,7 @@ import org.apache.flink.table.accelerator.AccelInputRef;
 import org.apache.flink.table.accelerator.AccelLiteral;
 import org.apache.flink.table.accelerator.AccelNode;
 import org.apache.flink.table.accelerator.AccelProject;
+import org.apache.flink.table.accelerator.AccelUdfCall;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.types.logical.LogicalTypeRoot;
 
@@ -58,9 +59,21 @@ final class AccelInterpreter {
         }
         AccelNode input = ((AccelProject) node).inputs().get(0);
         if (input instanceof AccelFilter) {
+            if (callsUserCode(((AccelFilter) input).condition())) {
+                return false;
+            }
             input = input.inputs().get(0);
         }
-        return input instanceof AccelInput;
+        return input instanceof AccelInput
+                && projectionsOf(node).stream().noneMatch(AccelInterpreter::callsUserCode);
+    }
+
+    /** A user's function is named in the IR, not described by it, and this reads only the IR. */
+    private static boolean callsUserCode(AccelExpression expression) {
+        return expression instanceof AccelUdfCall
+                || expression instanceof AccelCall
+                        && ((AccelCall) expression)
+                                .operands().stream().anyMatch(AccelInterpreter::callsUserCode);
     }
 
     /** The condition of the filter beneath the projection, or null when there is none. */
@@ -93,6 +106,16 @@ final class AccelInterpreter {
      * compares against this interpreter was checking null behaviour against a wrong oracle.
      */
     static Double eval(AccelExpression expression, RowData row) {
+        Double value = evalAsDouble(expression, row);
+        // FLOAT arithmetic rounds at every step, not once at the end. Rounding each result here is
+        // exactly that: a double holds more than the 2p+2 bits that make one operation followed by
+        // a narrowing the same as the operation done in float.
+        return value != null && expression.outputType().getTypeRoot() == LogicalTypeRoot.FLOAT
+                ? Double.valueOf(value.floatValue())
+                : value;
+    }
+
+    private static Double evalAsDouble(AccelExpression expression, RowData row) {
         if (expression instanceof AccelInputRef) {
             AccelInputRef ref = (AccelInputRef) expression;
             if (row.isNullAt(ref.index())) {

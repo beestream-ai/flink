@@ -18,6 +18,8 @@
 
 package org.apache.flink.table.planner.plan.accelerator;
 
+import org.apache.flink.table.accelerator.AccelNode;
+import org.apache.flink.table.accelerator.AccelProject;
 import org.apache.flink.table.api.EnvironmentSettings;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.config.ExecutionConfigOptions;
@@ -57,6 +59,7 @@ class AccelFunctionDispatchIT {
     @BeforeEach
     void setUp() {
         tEnv = TableEnvironment.create(EnvironmentSettings.newInstance().inBatchMode().build());
+        TestAcceleratorProvider.allowAnyParallelism(tEnv);
         tEnv.executeSql(
                 "CREATE TABLE t (a DOUBLE NOT NULL, b DOUBLE NOT NULL) WITH ("
                         + "'connector' = 'datagen', 'number-of-rows' = '10')");
@@ -116,7 +119,7 @@ class AccelFunctionDispatchIT {
     }
 
     /**
-     * A user function that impersonates a built-in is a different object, so it maps to nothing.
+     * A user function that impersonates a built-in is a different object, and is carried as one.
      */
     public static class Sqrt extends ScalarFunction {
         public double eval(double v) {
@@ -125,28 +128,35 @@ class AccelFunctionDispatchIT {
     }
 
     @Test
-    @DisplayName("a catalog function registered as SQRT is refused, not run as the builtin")
-    void catalogFunctionImpersonatingABuiltinIsRefused() {
+    @DisplayName("a catalog function registered as SQRT reaches a provider as the user's function")
+    void catalogFunctionImpersonatingABuiltinIsNotTheBuiltin() throws Exception {
         // Registered under the built-in's own name, which is the whole point: the name is
         // identical and the semantics are not. Under the old name-keyed dispatch this is the
         // query that returned a square root the user never asked for -- review finding A3.
+        String sql = "SELECT SQRT(a) + b AS h FROM t";
+        assertThat(offered(sql))
+                .as("the premise: the builtin, which the planner rewrites to a power")
+                .contains("POWER[$0, 0.5]")
+                .doesNotContain(Sqrt.class.getName());
+
         tEnv.createTemporarySystemFunction("SQRT", Sqrt.class);
 
-        String plan =
-                tEnv.explainSql(
-                        "SELECT EXP(a) * LN(a) + SIN(a) * COS(a) + SQRT(a) AS h"
-                                + " FROM t WHERE a > 1.0");
-        String section = plan.substring(plan.indexOf("== GPU Offload =="));
+        assertThat(offered(sql))
+                .as("a user function must not be offloaded as the builtin it is named after")
+                .contains(Sqrt.class.getName() + "#eval(D)D")
+                .doesNotContain("POWER");
+    }
 
-        assertThat(section)
-                .as(
-                        "a user function must not be offloaded as the builtin it is named after:%n%s",
-                        section)
-                .contains("CPU");
-        assertThat(section)
-                .as(
-                        "and the reason should name the operator, not something incidental:%n%s",
-                        section)
-                .contains("SQRT");
+    /** The projection a provider is handed for {@code sql}, as text. */
+    private String offered(String sql) throws Exception {
+        TestAcceleratorProvider.enable(10.0);
+        try {
+            tEnv.executeSql(sql).await();
+            AccelNode subtree = TestAcceleratorProvider.LAST_SUBTREE.get();
+            assertThat(subtree).as("nothing was offered for: %s", sql).isNotNull();
+            return ((AccelProject) subtree).projections().toString();
+        } finally {
+            TestAcceleratorProvider.reset();
+        }
     }
 }

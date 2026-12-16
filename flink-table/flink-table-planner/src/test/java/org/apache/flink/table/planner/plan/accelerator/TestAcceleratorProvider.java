@@ -28,6 +28,8 @@ import org.apache.flink.table.accelerator.AccelNode;
 import org.apache.flink.table.accelerator.AccelOverAggregate;
 import org.apache.flink.table.accelerator.AccelSort;
 import org.apache.flink.table.accelerator.AccelWorkProfile;
+import org.apache.flink.table.api.TableEnvironment;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.runtime.accelerator.AcceleratorContext;
 import org.apache.flink.table.runtime.accelerator.AcceleratorCost;
@@ -94,6 +96,9 @@ public class TestAcceleratorProvider implements AcceleratorProvider {
      */
     public static final AtomicInteger OVER_PLANS_OFFERED = new AtomicInteger();
 
+    /** The last subtree {@link #accept} was asked about, whether or not it took it. */
+    public static final AtomicReference<AccelNode> LAST_SUBTREE = new AtomicReference<>();
+
     /** Times {@link #accept} returned a plan. */
     public static final AtomicInteger PLANS_OFFERED = new AtomicInteger();
 
@@ -122,6 +127,21 @@ public class TestAcceleratorProvider implements AcceleratorProvider {
         return Optional.empty();
     }
 
+    /**
+     * Lets {@code tEnv} accelerate at whatever parallelism the machine gives it.
+     *
+     * <p>{@code table.exec.accelerator.max-parallelism} defaults to 1, for the sake of a fault seen
+     * on one GPU, and a job's parallelism defaults to the number of cores. So without this a test
+     * runs on the CPU on every machine with more than one core. This provider has no device and no
+     * such limit.
+     */
+    public static void allowAnyParallelism(TableEnvironment tEnv) {
+        tEnv.getConfig()
+                .set(
+                        ExecutionConfigOptions.TABLE_EXEC_ACCELERATOR_MAX_PARALLELISM,
+                        Integer.MAX_VALUE);
+    }
+
     /** Accept subtrees on this thread, claiming {@code speedup} over the CPU. */
     public static void enable(double claimedSpeedup) {
         enabled = true;
@@ -144,6 +164,7 @@ public class TestAcceleratorProvider implements AcceleratorProvider {
         LAST_WAS_AGGREGATE.set(false);
         LAST_WAS_SORT.set(false);
         LAST_WAS_JOIN.set(false);
+        LAST_SUBTREE.set(null);
         OVER_PLANS_OFFERED.set(0);
     }
 
@@ -167,6 +188,7 @@ public class TestAcceleratorProvider implements AcceleratorProvider {
         if (!enabled) {
             return Optional.empty();
         }
+        LAST_SUBTREE.set(subtree);
         boolean interpretable;
         if (subtree instanceof AccelSort
                 || subtree instanceof AccelJoin

@@ -61,6 +61,7 @@ class AcceleratedGroupedAggregateIT {
     @BeforeEach
     void setUp() {
         tEnv = TableEnvironment.create(EnvironmentSettings.newInstance().inBatchMode().build());
+        TestAcceleratorProvider.allowAnyParallelism(tEnv);
         tEnv.executeSql(
                 // Sequences, so two runs of the same query group the same rows.
                 "CREATE TABLE t (k INT NOT NULL, val DOUBLE NOT NULL) WITH ("

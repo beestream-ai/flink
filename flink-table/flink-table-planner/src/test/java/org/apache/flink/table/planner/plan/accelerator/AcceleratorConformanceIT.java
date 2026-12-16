@@ -137,6 +137,7 @@ class AcceleratorConformanceIT {
     @BeforeEach
     void setUp() {
         tEnv = TableEnvironment.create(EnvironmentSettings.newInstance().inBatchMode().build());
+        TestAcceleratorProvider.allowAnyParallelism(tEnv);
         tEnv.executeSql(FIXTURE);
         tEnv.executeSql(ABSENT);
         tEnv.executeSql(PRESENT);
