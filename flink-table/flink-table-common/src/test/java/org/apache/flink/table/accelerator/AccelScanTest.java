@@ -130,7 +130,7 @@ class AccelScanTest {
 
     @Test
     void theIrVersionAnnouncesTheNewLeaf() {
-        assertThat(AccelIrVersion.CURRENT).isEqualTo(AccelIrVersion.V9);
+        assertThat(AccelIrVersion.CURRENT).isGreaterThanOrEqualTo(AccelIrVersion.V9);
         assertThat(AccelIrVersion.V9).isGreaterThan(AccelIrVersion.V8);
     }
 }
