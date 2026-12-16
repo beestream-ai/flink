@@ -32,9 +32,9 @@ import java.util.Objects;
  *
  * <p>{@link AccelFunction} is a closed set of scalar SQL built-ins, and an expression tree over it
  * can hold only what SQL expressions can hold. A user's {@code eval} body is a method: it can
- * contain a loop over an array, an accumulator, an early return. No number of additional members
- * on that enum would change that, because the limit is the shape of a tree rather than the size of
- * a vocabulary.
+ * contain a loop over an array, an accumulator, an early return. No number of additional members on
+ * that enum would change that, because the limit is the shape of a tree rather than the size of a
+ * vocabulary.
  *
  * <p>So this node does not describe the arithmetic at all. It names the method, and leaves deciding
  * whether that method can run on a device to the provider -- which is the same division of labour
@@ -43,8 +43,8 @@ import java.util.Objects;
  *
  * <h2>What travels, and why it is a name</h2>
  *
- * <p>A class name and a method descriptor, not a {@code Method} and not a function instance. The
- * IR travels in the JobGraph and has to serialize; a TaskManager resolves the name against the user
+ * <p>A class name and a method descriptor, not a {@code Method} and not a function instance. The IR
+ * travels in the JobGraph and has to serialize; a TaskManager resolves the name against the user
  * code classloader it already has. That also keeps {@code flink-table-common} free of any
  * dependency on how a provider intends to read the body.
  *
@@ -67,8 +67,8 @@ public final class AccelUdfCall extends AccelExpression {
     /**
      * @param className the binary name of the class declaring the method
      * @param methodName normally {@code eval}
-     * @param methodDescriptor a JVM method descriptor, which is what distinguishes one overload
-     *     of {@code eval} from another -- a user function may have several
+     * @param methodDescriptor a JVM method descriptor, which is what distinguishes one overload of
+     *     {@code eval} from another -- a user function may have several
      */
     public AccelUdfCall(
             String className,

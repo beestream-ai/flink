@@ -88,7 +88,8 @@ class StreamPlanner(
         "{} is set, but accelerator offload is implemented for bounded batch execution only and " +
           "this is a streaming plan, so nothing will be offered to a provider. Set " +
           "'execution.runtime-mode' to 'batch' if offload was intended.",
-        ExecutionConfigOptions.TABLE_EXEC_ACCELERATOR_ENABLED.key())
+        ExecutionConfigOptions.TABLE_EXEC_ACCELERATOR_ENABLED.key()
+      )
     }
     Seq()
   }

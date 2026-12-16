@@ -84,13 +84,13 @@ public final class AccelWorkProfile implements Serializable {
      *
      * <p>{@link #opsPerRow} is indexed by {@link AccelFunction}, and a user's function is none of
      * them: what it costs is in a method body the planner does not read, by design -- weighing it
-     * would mean a bytecode library in {@code flink-table-planner}. So the call is reported and
-     * the weighing is left to the provider, which reads the body anyway to decide whether it can
-     * lower it at all.
+     * would mean a bytecode library in {@code flink-table-planner}. So the call is reported and the
+     * weighing is left to the provider, which reads the body anyway to decide whether it can lower
+     * it at all.
      *
      * <p>Kept out of {@link #totalOpsPerRow()} for the same reason: that figure feeds a ceiling on
-     * expression size, and a number nobody measured has no business moving a ceiling. It is here
-     * so that a subtree whose only work is a user function is not mistaken for one with no work.
+     * expression size, and a number nobody measured has no business moving a ceiling. It is here so
+     * that a subtree whose only work is a user function is not mistaken for one with no work.
      */
     private final int userCalls;
 
